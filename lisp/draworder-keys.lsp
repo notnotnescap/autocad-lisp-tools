@@ -1,6 +1,6 @@
 ;;; ============================================================================
 ;;; draworder-keys.lsp
-;;; AutoCAD 2026 (macOS)  --  created 2026-11-13  /  updated 2026-12-14
+;;; AutoCAD 2026 (macOS)  --  created 2026-11-13  /  updated 2026-12-22
 ;;;
 ;;;   DFF   bring the selection to the FRONT
 ;;;   DBB   send the selection to the BACK
@@ -10,13 +10,37 @@
 ;;; If objects are already selected when you start one of these commands, that
 ;;; selection is used; otherwise the command asks you to select the objects.
 ;;;
-;;; DFF/DBB are currently not working on this Mac version (DRAWORDER option
-;;; keywords are rejected by the command parser regardless of prefix).
+;;; macOS quirk (AutoCAD 2026): when DRAWORDER is left to prompt for the
+;;; ordering option it shows a popup and rejects option keywords typed at the
+;;; prompt ("Invalid option keyword"), so the old call
+;;;     (command "_.DRAWORDER" ss "" "Front")
+;;; left the command stuck waiting for input.  The workaround is to make the
+;;; selection "pickfirst" with sssetfirst and pass the option as the FIRST
+;;; input, which skips the interactive option prompt entirely.  For DF/DB the
+;;; command then asks for the reference objects itself, so you pick them at
+;;; DRAWORDER's own "Select reference objects:" prompt.
 ;;;
 ;;; Loaded automatically by acaddoc.lsp in this same folder.
 ;;; ============================================================================
 
-(defun dord:go (mode / ss ref opt)
+(defun dord:frontback (ss opt)
+  ;; DFF/DBB: make the selection pickfirst and pass the option as the first
+  ;; input so the interactive option prompt (and its popup) never appears.
+  ;; If the option was not consumed for any reason, cancel the leftover
+  ;; command instead of leaving the user stuck in it.
+  (sssetfirst nil ss)
+  (command "_.DRAWORDER" opt)
+  (if (= 1 (logand 1 (getvar "CMDACTIVE")))
+    (command)))
+
+(defun dord:aboveunder (ss opt)
+  ;; DF/DB: same pickfirst trick for the option; the command then prompts for
+  ;; the reference objects itself, so the user picks them at that prompt.
+  (sssetfirst nil ss)
+  (command "_.DRAWORDER" opt)
+  (princ))
+
+(defun dord:go (mode / ss opt)
   (setq ss (ssget "_I"))                     ; objects selected before the command
   (if ss
     (princ "\nUsing the current selection.")
@@ -30,17 +54,12 @@
     ((null ss)
      (princ "\nNothing selected."))
     ((= mode "F")
-     (command "_.DRAWORDER" ss "" "Front"))
+     (dord:frontback ss "Front"))
     ((= mode "B")
-     (command "_.DRAWORDER" ss "" "Back"))
+     (dord:frontback ss "Back"))
     (t
      (setq opt (if (= mode "A") "Above" "Under"))
-     (princ (if (= mode "A")
-              "\nSelect the object(s) they must be drawn above: "
-              "\nSelect the object(s) they must be drawn under: "))
-     (if (setq ref (ssget))
-       (command "_.DRAWORDER" ss "" opt ref "")
-       (princ "\nNo reference object picked - nothing moved."))))
+     (dord:aboveunder ss opt)))
   (princ))
 
 (defun c:DFF ( / ) (dord:go "F"))
